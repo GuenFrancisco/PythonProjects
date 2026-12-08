@@ -5,10 +5,10 @@ from database import connect_db
 from helpers import WarrantyError, require
 from purchases import find_purchase
 
-# A list of the valid claim statuses.
+
 CLAIM_STATUSES = ["Pending", "Approved", "Rejected", "Completed"]
 
-# A tuple of the available resolution choices.
+
 RESOLUTION_TYPES = ("Repair", "Replacement")
 
 _CLAIM_QUERY = """
