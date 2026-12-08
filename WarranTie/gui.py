@@ -1,4 +1,3 @@
-"""WarranTie graphical interface (Tkinter, black and gold theme)."""
 import os
 import tkinter as tk
 from tkinter import ttk
@@ -8,7 +7,7 @@ from datetime import datetime, timedelta
 try:
     from PIL import Image, ImageTk, ImageEnhance
 except ImportError:
-    Image = None  # Pillow missing: background photo is skipped
+    Image = None  
 
 import claims
 import purchases
@@ -18,9 +17,7 @@ from helpers import (
     WarrantyError, pretty_date, parse_purchase_date, parse_positive_integer
 )
 
-# ---------------------------------------------------------------------------
-# Palette
-# ---------------------------------------------------------------------------
+
 BG = "#0B0B0C"          # window background
 SURFACE = "#141416"     # cards
 RAISED = "#1C1C20"      # hovered rows, table headers
@@ -78,7 +75,7 @@ def _photo_average():
         return None
 
 
-# Cards pick up a hint of the photo's colour so they sit naturally on it.
+
 _average = _photo_average()
 if _average and CARD_TINT > 0:
     SURFACE = _mix(SURFACE, _average, CARD_TINT)
@@ -100,7 +97,7 @@ def pick_fonts(root):
                     "Helvetica", "Arial", "DejaVu Sans")
     SERIF = next((f for f in serif_choices if f in available), "TkDefaultFont")
     SANS = next((f for f in sans_choices if f in available), "TkDefaultFont")
-    # Cormorant has small letters, so draw its headings a little larger
+    
     SERIF_SCALE = 1.2 if SERIF.startswith("Cormorant") else 1.0
 
 
@@ -110,9 +107,7 @@ def font(size=10, weight="normal", serif=False):
     return (SANS, size, weight)
 
 
-# ---------------------------------------------------------------------------
-# Small helpers
-# ---------------------------------------------------------------------------
+
 def card(parent, accent=True, **kwargs):
     """A bordered panel. accent=True adds a thin gold line along the top."""
     box = tk.Frame(parent, bg=SURFACE, highlightthickness=1,
@@ -312,9 +307,7 @@ def make_text(parent, height=5):
                    selectbackground=GOLD_DIM, selectforeground=TEXT)
 
 
-# ---------------------------------------------------------------------------
-# Reusable widgets
-# ---------------------------------------------------------------------------
+
 class Button(tk.Label):
     """A flat button. kind is "primary", "ghost" or "danger"."""
 
@@ -456,9 +449,7 @@ class Backdrop(tk.Label):
         self.configure(image=self.photo)
 
 
-# ---------------------------------------------------------------------------
-# Top navigation bar
-# ---------------------------------------------------------------------------
+
 class TopBar(tk.Frame):
     PLACEHOLDER = "Search receipt #"
 
@@ -543,11 +534,9 @@ class TopBar(tk.Frame):
         self.app.open_search(receipt)
 
 
-# ---------------------------------------------------------------------------
-# Pages
-# ---------------------------------------------------------------------------
+
 class DashboardPage(tk.Frame):
-    full_bleed = True  # fills the window so the photo shows between the cards
+    full_bleed = True  
 
     def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
@@ -557,7 +546,7 @@ class DashboardPage(tk.Frame):
         if app.photo is not None:
             Backdrop(self, app.photo)
 
-        # Outer margins (columns 0 and 13) and twelve equal columns
+        
         for col in (0, 13):
             self.columnconfigure(col, minsize=30)
         for col in range(1, 13):
@@ -566,11 +555,11 @@ class DashboardPage(tk.Frame):
         self.rowconfigure(3, weight=1)
         self.rowconfigure(4, minsize=22)
 
-        # Greeting, clock and quick actions
+        
         inner = self._card_body(self._cell(1, 1, 6), 22, 16)
         top = tk.Frame(inner, bg=SURFACE)
         top.pack(fill="x")
-        # Fixed-size boxes, so the changing text never moves the cards
+       
         box, self.greeting = fixed_label(
             top, ("Good morning", "Good afternoon", "Good evening"),
             26, "normal", TEXT, SURFACE, serif=True)
@@ -594,7 +583,7 @@ class DashboardPage(tk.Frame):
         Button(actions, "+  Submit Claim",
                lambda: SubmitClaimDialog(app)).pack(side="left")
 
-        # Statistic cards
+       
         self.stat_values = {}
         for key, title, row, col in (("customers", "Customers", 1, 7),
                                      ("purchases", "Purchases", 1, 10),
@@ -606,7 +595,7 @@ class DashboardPage(tk.Frame):
             value.pack(anchor="w", pady=(4, 0))
             self.stat_values[key] = value
 
-        # Claim pipeline
+       
         inner = self._card_body(self._cell(2, 7, 6), 20, 16)
         section_title(inner, "Claim pipeline", SURFACE).pack(
             anchor="w", pady=(0, 8))
@@ -624,7 +613,7 @@ class DashboardPage(tk.Frame):
         self.pipe_bar.pack(fill="x", pady=(14, 0))
         self.pipe_bar.bind("<Configure>", lambda event: self._draw_pipe_bar())
 
-        # Three lists
+       
         self.review_rows = self._panel(1, "Needs review")
         self.expiring_rows = self._panel(5, "Ending within 30 days")
         self.activity_rows = self._panel(9, "Recent activity")
@@ -633,7 +622,7 @@ class DashboardPage(tk.Frame):
             glow_on_hover(box)
         self._tick()
 
-    # -- building blocks -------------------------------------------------------
+    
     def _cell(self, row, column, span):
         box = card(self)
         box.grid(row=row, column=column, columnspan=span, sticky="nsew",
@@ -815,7 +804,7 @@ class PurchasesPage(tk.Frame):
         for i in range(3):
             forms.columnconfigure(i, weight=1, uniform="form")
 
-        # Customer
+       
         c1 = self._form_card(forms, 0, "Customer")
         self.f_name = Field(c1, "Name")
         self.f_name.pack(fill="x", pady=(0, 10))
@@ -827,7 +816,7 @@ class PurchasesPage(tk.Frame):
         self.hint.pack(anchor="w", pady=(8, 0))
         self.f_phone.entry.bind("<KeyRelease>", self._check_phone)
 
-        # Product
+        
         c2 = self._form_card(forms, 1, "Product")
         self.f_product = Field(c2, "Product name")
         self.f_product.pack(fill="x", pady=(0, 10))
@@ -842,7 +831,7 @@ class PurchasesPage(tk.Frame):
         self.f_receipt = Field(c2, "Receipt number")
         self.f_receipt.pack(fill="x")
 
-        # Warranty
+       
         c3 = self._form_card(forms, 2, "Warranty")
         self.f_date = Field(c3, "Purchase date (YYYY-MM-DD)")
         self.f_date.pack(fill="x", pady=(0, 10))
@@ -855,7 +844,7 @@ class PurchasesPage(tk.Frame):
         self.f_date.var.trace_add("write", lambda *args: self._update_expiry())
         self.f_days.var.trace_add("write", lambda *args: self._update_expiry())
 
-        # Actions
+        
         actions = tk.Frame(body, bg=BG)
         actions.pack(fill="x", pady=(14, 0))
         self.error = label(actions, "", 10, "normal", ERROR_FG, BG)
@@ -864,7 +853,7 @@ class PurchasesPage(tk.Frame):
         Button(actions, "Clear", self._clear, "ghost").pack(
             side="right", padx=(0, 10))
 
-        # Table
+       
         section_title(body, "All purchases").pack(anchor="w", pady=(20, 8))
         wrap, self.tree = make_tree(body, [
             ("receipt", "Receipt", 110, "w"),
@@ -1015,7 +1004,7 @@ class ClaimsPage(tk.Frame):
         self.detail.pack(side="right", fill="y", padx=(16, 0))
         self.detail.pack_propagate(False)
 
-    # -- filtering and navigation ------------------------------------------
+   
     def set_filter(self, name):
         self.filter = name
         for key, chip in self.chips.items():
@@ -1032,7 +1021,7 @@ class ClaimsPage(tk.Frame):
         self.selected = claim_id
         self.app.show("Claims")
 
-    # -- table ---------------------------------------------------------------
+    
     def refresh(self):
         keep = self.selected
         status = None if self.filter == "All" else self.filter
@@ -1058,7 +1047,7 @@ class ClaimsPage(tk.Frame):
         selection = self.tree.selection()
         self._show_detail(int(selection[0]) if selection else None)
 
-    # -- detail panel --------------------------------------------------------
+   
     def _kv(self, parent, key, value, wrap=None):
         section_title(parent, key, SURFACE).pack(anchor="w", pady=(12, 0))
         options = {"wraplength": wrap, "justify": "left"} if wrap else {}
@@ -1204,9 +1193,7 @@ class ReportsPage(tk.Frame):
                         self._draw_bar(c, f, col))
 
 
-# ---------------------------------------------------------------------------
-# Dialogs
-# ---------------------------------------------------------------------------
+
 class Dialog(tk.Toplevel):
     def __init__(self, app, heading, width=480):
         super().__init__(app)
@@ -1513,9 +1500,7 @@ class WelcomeScreen(tk.Frame):
             pady=(10, 0))
 
 
-# ---------------------------------------------------------------------------
-# Application window
-# ---------------------------------------------------------------------------
+
 class App(tk.Tk):
     PAGES = ("Dashboard", "Purchases", "Claims", "Reports")
 
@@ -1539,7 +1524,7 @@ class App(tk.Tk):
         self.container = tk.Frame(self, bg=BG)
         self.container.pack(fill="both", expand=True)
 
-        # Background photo (see PHOTO_FILE near the top of this file)
+        
         self.photo = load_photo()
         self.backdrop = (Backdrop(self.container, self.photo)
                          if self.photo is not None else None)
