@@ -5,9 +5,9 @@ from tkinter import font as tkfont
 from datetime import datetime, timedelta
 
 try:
-    from PIL import Image, ImageTk, ImageEnhance
+    from PIL import Image, ImageTk, ImageEnhance, ImageDraw
 except ImportError:
-    Image = None  
+    Image = None
 
 import claims
 import purchases
@@ -18,11 +18,11 @@ from helpers import (
 )
 
 
-BG = "#0B0B0C"          # window background
-SURFACE = "#141416"     # cards
-RAISED = "#1C1C20"      # hovered rows, table headers
-FIELD = "#0F0F11"       # input fields
-BORDER = "#2B2A28"      # hairlines
+BG = "#0B0B0C"
+SURFACE = "#141416"
+RAISED = "#1C1C20"
+FIELD = "#0F0F11"
+BORDER = "#2B2A28"
 
 GOLD = "#C9A24B"
 GOLD_BRIGHT = "#E6C676"
@@ -38,23 +38,24 @@ BRICK = "#C0675E"
 ERROR_FG = "#E08A80"
 
 STATUS_COLORS = {
-    "Pending": "#E0A85C",    # warm amber
-    "Approved": SAGE,        # sage green
-    "Completed": "#8FA5C8",  # dusty blue
-    "Rejected": BRICK,       # muted brick
+    "Pending": "#E0A85C",
+    "Approved": SAGE,
+    "Completed": "#8FA5C8",
+    "Rejected": BRICK,
     "ACTIVE": SAGE,
     "EXPIRED": BRICK,
 }
 
-# Background photo: put the file next to this script.
+
 PHOTO_FILE = "WAR_BG.jpg"
-PHOTO_BRIGHTNESS = 0.6   # 1.0 = original, lower = darker
-CARD_TINT = 0.10         # how much of the photo's colour tints the cards (0 = none)
-SHOW_WELCOME = True      # opening screen with the logo (False = skip it)
+PHOTO_BRIGHTNESS = 0.6
+CARD_TINT = 0.10
+SHOW_WELCOME = True
+ROUNDED = True
+CORNER_RADIUS = 14
 
 
 def _mix(color_a, color_b, amount):
-    """Blend two #RRGGBB colours. amount 0 = all A, 1 = all B."""
     a = [int(color_a[i:i + 2], 16) for i in (1, 3, 5)]
     b = [int(color_b[i:i + 2], 16) for i in (1, 3, 5)]
     return "#%02X%02X%02X" % tuple(round(x + (y - x) * amount)
@@ -62,7 +63,6 @@ def _mix(color_a, color_b, amount):
 
 
 def _photo_average():
-    """Average colour of the background photo, or None if it can't be read."""
     if Image is None:
         return None
     try:
@@ -75,56 +75,162 @@ def _photo_average():
         return None
 
 
-
 _average = _photo_average()
 if _average and CARD_TINT > 0:
     SURFACE = _mix(SURFACE, _average, CARD_TINT)
-STRIPE = _mix(SURFACE, "#FFFFFF", 0.035)   # alternate table rows
+STRIPE = _mix(SURFACE, "#FFFFFF", 0.035)
 
 SERIF = "TkDefaultFont"
 SANS = "TkDefaultFont"
 SERIF_SCALE = 1.0
+SANS_SHRINK = 0
 
 
 def pick_fonts(root):
-    """Choose the best available fonts for headings (serif) and text (sans)."""
-    global SERIF, SANS, SERIF_SCALE
+    global SERIF, SANS, SERIF_SCALE, SANS_SHRINK
     available = set(tkfont.families(root))
     serif_choices = ("Cormorant Garamond", "Cormorant Garamond Medium",
                      "Cormorant", "Georgia", "Palatino Linotype", "Cambria",
                      "Times New Roman", "DejaVu Serif")
-    sans_choices = ("Lato", "Segoe UI", "SF Pro Text", "Helvetica Neue",
+    sans_choices = ("Montserrat", "Lato", "Segoe UI", "SF Pro Text", "Helvetica Neue",
                     "Helvetica", "Arial", "DejaVu Sans")
     SERIF = next((f for f in serif_choices if f in available), "TkDefaultFont")
     SANS = next((f for f in sans_choices if f in available), "TkDefaultFont")
-    
+
     SERIF_SCALE = 1.2 if SERIF.startswith("Cormorant") else 1.0
+
+    SANS_SHRINK = 1 if SANS.startswith("Montserrat") else 0
 
 
 def font(size=10, weight="normal", serif=False):
     if serif:
         return (SERIF, round(size * SERIF_SCALE), weight)
+    if SANS_SHRINK and size <= 12:
+        size = max(8, size - SANS_SHRINK)
     return (SANS, size, weight)
 
 
+def rgb(color):
+    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
 
-def card(parent, accent=True, **kwargs):
-    """A bordered panel. accent=True adds a thin gold line along the top."""
+
+_corner_cache = {}
+
+
+def corner_masks(radius):
+    if radius not in _corner_cache:
+        scale = 4
+        big = radius * scale
+        inside = Image.new("L", (big, big), 0)
+        ImageDraw.Draw(inside).ellipse((0, 0, 2 * big - 1, 2 * big - 1),
+                                       fill=255)
+        edge = Image.new("L", (big, big), 0)
+        ImageDraw.Draw(edge).ellipse((0, 0, 2 * big - 1, 2 * big - 1),
+                                     outline=255, width=scale)
+        size = (radius, radius)
+        inside = inside.resize(size, Image.Resampling.LANCZOS)
+        edge = edge.resize(size, Image.Resampling.LANCZOS)
+        flips = (None, Image.Transpose.FLIP_LEFT_RIGHT,
+                 Image.Transpose.FLIP_TOP_BOTTOM, Image.Transpose.ROTATE_180)
+        _corner_cache[radius] = [
+            (inside, edge) if f is None
+            else (inside.transpose(f), edge.transpose(f)) for f in flips]
+    return _corner_cache[radius]
+
+
+class Corners:
+
+    SPOTS = ({"relx": 0, "rely": 0, "anchor": "nw"},
+             {"relx": 1, "rely": 0, "anchor": "ne"},
+             {"relx": 0, "rely": 1, "anchor": "sw"},
+             {"relx": 1, "rely": 1, "anchor": "se"})
+
+    def __init__(self, box, radius=None, backdrop=None):
+        self.box = box
+        self.radius = radius or CORNER_RADIUS
+        self.backdrop = backdrop
+        self.fill = box.cget("bg")
+        self.border = BORDER
+        self.photos = [None] * 4
+        self.pending = None
+        self.labels = []
+        for spot in self.SPOTS:
+            piece = tk.Label(box.master, bd=0, highlightthickness=0,
+                             padx=0, pady=0)
+            piece.place(in_=box, bordermode="outside", **spot)
+            self.labels.append(piece)
+        box.bind("<Configure>", self.schedule, add="+")
+        box.bind("<Destroy>", self._destroyed, add="+")
+        if backdrop is not None:
+            backdrop.listeners.append(self.schedule)
+
+    def schedule(self, event=None):
+        if self.pending is None:
+            self.pending = self.box.after_idle(self._draw)
+
+    def set_border(self, color):
+        self.border = color
+        self.schedule()
+
+    def _destroyed(self, event):
+        if event.widget is not self.box:
+            return
+        if self.backdrop is not None and self.schedule in self.backdrop.listeners:
+            self.backdrop.listeners.remove(self.schedule)
+        for piece in self.labels:
+            try:
+                piece.destroy()
+            except tk.TclError:
+                pass
+
+    def _draw(self):
+        self.pending = None
+        try:
+            self._paint()
+        except tk.TclError:
+            pass
+
+    def _paint(self):
+        box, r = self.box, self.radius
+        w, h = box.winfo_width(), box.winfo_height()
+        if w < 3 * r or h < 3 * r:
+            return
+        x, y = box.winfo_x(), box.winfo_y()
+        spots = ((x, y), (x + w - r, y), (x, y + h - r), (x + w - r, y + h - r))
+        current = self.backdrop.current if self.backdrop is not None else None
+        try:
+            plain = rgb(box.master.cget("bg"))
+        except (ValueError, tk.TclError):
+            plain = rgb(BG)
+        fill, border = rgb(self.fill), rgb(self.border)
+        for i, ((sx, sy), (inside, edge)) in enumerate(
+                zip(spots, corner_masks(r))):
+            if (current is not None and sx >= 0 and sy >= 0
+                    and sx + r <= current.width and sy + r <= current.height):
+                tile = current.crop((sx, sy, sx + r, sy + r))
+            else:
+                tile = Image.new("RGB", (r, r), plain)
+            tile.paste(fill, mask=inside)
+            tile.paste(border, mask=edge)
+            self.photos[i] = ImageTk.PhotoImage(tile)
+            self.labels[i].configure(image=self.photos[i])
+
+
+def card(parent, accent=True, backdrop=None, **kwargs):
     box = tk.Frame(parent, bg=SURFACE, highlightthickness=1,
                    highlightbackground=BORDER, **kwargs)
     box.accent_line = None
     if accent:
         box.accent_line = tk.Frame(box, bg=GOLD_DIM, height=2)
         box.accent_line.pack(fill="x")
+    box.round = None
+    if ROUNDED and Image is not None:
+        box.round = Corners(box, backdrop=backdrop)
     return box
 
 
 def fixed_label(parent, widest_texts, size, weight, fg, bg, serif=False,
                 anchor="w"):
-    """A label inside a box whose size never changes, whatever text it shows.
-
-    The box is sized to the widest of widest_texts. Returns (box, label).
-    """
     measure = tkfont.Font(font=font(size, weight, serif))
     box = tk.Frame(parent, bg=bg,
                    width=max(measure.measure(t) for t in widest_texts) + 6,
@@ -136,7 +242,6 @@ def fixed_label(parent, widest_texts, size, weight, fg, bg, serif=False,
 
 
 def short(text, limit):
-    """Cut long text so it fits in a narrow row."""
     text = str(text)
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
@@ -155,9 +260,10 @@ def pointer_inside(widget):
 
 
 def glow_on_hover(box):
-    """Brighten a card's border and top line while the pointer is over it."""
     def paint(on):
         box.configure(highlightbackground=GOLD_DIM if on else BORDER)
+        if box.round is not None:
+            box.round.set_border(GOLD_DIM if on else BORDER)
         if box.accent_line is not None:
             box.accent_line.configure(bg=GOLD if on else GOLD_DIM)
 
@@ -182,7 +288,6 @@ def section_title(parent, text, bg=None):
 
 
 def set_bg(widget, color):
-    """Recolour a widget and everything inside it."""
     try:
         widget.configure(bg=color)
     except tk.TclError:
@@ -192,14 +297,12 @@ def set_bg(widget, color):
 
 
 def bind_tree(widget, sequence, func):
-    """Bind an event on a widget and all of its children."""
     widget.bind(sequence, func, add="+")
     for child in widget.winfo_children():
         bind_tree(child, sequence, func)
 
 
 def make_clickable(widget, command):
-    """Make a whole group of widgets act like one button."""
     def set_cursor(w):
         try:
             w.configure(cursor="hand2")
@@ -213,7 +316,6 @@ def make_clickable(widget, command):
 
 
 def hover_row(row, normal, hover):
-    """Highlight a row (and its children) while the pointer is over it."""
     def pointer_inside():
         try:
             x, y = row.winfo_pointerxy()
@@ -277,7 +379,6 @@ def style_ttk(root):
 
 
 def make_tree(parent, columns):
-    """Build a styled table. columns = [(id, title, width, anchor), ...]"""
     wrap = tk.Frame(parent, bg=SURFACE, highlightthickness=1,
                     highlightbackground=BORDER)
     tree = ttk.Treeview(wrap, columns=[c[0] for c in columns],
@@ -296,6 +397,8 @@ def make_tree(parent, columns):
         tree.tag_configure(tag, foreground=color)
     tree.tag_configure("even", background=SURFACE)
     tree.tag_configure("odd", background=STRIPE)
+    if ROUNDED and Image is not None:
+        wrap.round = Corners(wrap, radius=12)
     return wrap, tree
 
 
@@ -307,9 +410,7 @@ def make_text(parent, height=5):
                    selectbackground=GOLD_DIM, selectforeground=TEXT)
 
 
-
 class Button(tk.Label):
-    """A flat button. kind is "primary", "ghost" or "danger"."""
 
     def __init__(self, parent, text, command=None, kind="primary",
                  padx=20, pady=9):
@@ -356,7 +457,6 @@ class Button(tk.Label):
 
 
 class Chip(tk.Label):
-    """A small selectable pill, used for filters and choices."""
 
     def __init__(self, parent, text, command, selected=False):
         self.action = command
@@ -383,7 +483,6 @@ class Chip(tk.Label):
 
 
 class Field(tk.Frame):
-    """A small caption above a text entry."""
 
     def __init__(self, parent, caption, bg=SURFACE):
         super().__init__(parent, bg=bg)
@@ -410,7 +509,6 @@ class Field(tk.Frame):
 
 
 def load_photo():
-    """Load the background photo once. Returns a dimmed image, or None."""
     if Image is None:
         import sys
         print("Pillow is NOT installed for this Python:", sys.executable)
@@ -427,12 +525,13 @@ def load_photo():
 
 
 class Backdrop(tk.Label):
-    """Photo that fills its parent and rescales when the parent is resized."""
 
     def __init__(self, parent, source):
         super().__init__(parent, bg=BG, borderwidth=0)
         self.source = source
         self.photo = None
+        self.current = None
+        self.listeners = []
         self.place(x=0, y=0, relwidth=1, relheight=1)
         parent.bind("<Configure>", self._resize, add="+")
 
@@ -441,13 +540,15 @@ class Backdrop(tk.Label):
         if w < 2 or h < 2:
             return
         sw, sh = self.source.size
-        scale = max(w / sw, h / sh)  # fill the area, then crop the overflow
+        scale = max(w / sw, h / sh)
         img = self.source.resize((int(sw * scale) + 1, int(sh * scale) + 1),
                                  Image.Resampling.BILINEAR)
         left, top = (img.width - w) // 2, (img.height - h) // 2
-        self.photo = ImageTk.PhotoImage(img.crop((left, top, left + w, top + h)))
+        self.current = img.crop((left, top, left + w, top + h))
+        self.photo = ImageTk.PhotoImage(self.current)
         self.configure(image=self.photo)
-
+        for notify in list(self.listeners):
+            notify()
 
 
 class TopBar(tk.Frame):
@@ -534,19 +635,18 @@ class TopBar(tk.Frame):
         self.app.open_search(receipt)
 
 
-
 class DashboardPage(tk.Frame):
-    full_bleed = True  
+    full_bleed = True
 
     def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
         self.app = app
         self.cells = []
         self.pipe_counts = {}
-        if app.photo is not None:
-            Backdrop(self, app.photo)
+        self.backdrop = (Backdrop(self, app.photo)
+                         if app.photo is not None else None)
 
-        
+
         for col in (0, 13):
             self.columnconfigure(col, minsize=30)
         for col in range(1, 13):
@@ -555,11 +655,11 @@ class DashboardPage(tk.Frame):
         self.rowconfigure(3, weight=1)
         self.rowconfigure(4, minsize=22)
 
-        
+
         inner = self._card_body(self._cell(1, 1, 6), 22, 16)
         top = tk.Frame(inner, bg=SURFACE)
         top.pack(fill="x")
-       
+
         box, self.greeting = fixed_label(
             top, ("Good morning", "Good afternoon", "Good evening"),
             26, "normal", TEXT, SURFACE, serif=True)
@@ -578,12 +678,12 @@ class DashboardPage(tk.Frame):
             anchor="w", pady=(10, 12))
         actions = tk.Frame(inner, bg=SURFACE)
         actions.pack(anchor="w")
-        Button(actions, "+  Register Purchase", lambda: app.show("Purchases"),
+        Button(actions, "+  Register Purchase", self._go_register,
                "ghost").pack(side="left", padx=(0, 10))
         Button(actions, "+  Submit Claim",
                lambda: SubmitClaimDialog(app)).pack(side="left")
 
-       
+
         self.stat_values = {}
         for key, title, row, col in (("customers", "Customers", 1, 7),
                                      ("purchases", "Purchases", 1, 10),
@@ -595,7 +695,7 @@ class DashboardPage(tk.Frame):
             value.pack(anchor="w", pady=(4, 0))
             self.stat_values[key] = value
 
-       
+
         inner = self._card_body(self._cell(2, 7, 6), 20, 16)
         section_title(inner, "Claim pipeline", SURFACE).pack(
             anchor="w", pady=(0, 8))
@@ -613,7 +713,7 @@ class DashboardPage(tk.Frame):
         self.pipe_bar.pack(fill="x", pady=(14, 0))
         self.pipe_bar.bind("<Configure>", lambda event: self._draw_pipe_bar())
 
-       
+
         self.review_rows = self._panel(1, "Needs review")
         self.expiring_rows = self._panel(5, "Ending within 30 days")
         self.activity_rows = self._panel(9, "Recent activity")
@@ -622,13 +722,17 @@ class DashboardPage(tk.Frame):
             glow_on_hover(box)
         self._tick()
 
-    
+
     def _cell(self, row, column, span):
-        box = card(self)
+        box = card(self, backdrop=self.backdrop)
         box.grid(row=row, column=column, columnspan=span, sticky="nsew",
                  padx=6, pady=6)
         self.cells.append(box)
         return box
+
+    def _go_register(self):
+        self.app.show("Purchases")
+        self.app.pages["Purchases"].open_form()
 
     def _card_body(self, box, padx, pady):
         inner = tk.Frame(box, bg=SURFACE, padx=padx, pady=pady)
@@ -667,7 +771,6 @@ class DashboardPage(tk.Frame):
         return rows
 
     def _draw_pipe_bar(self):
-        """A thin bar showing how claims split between the four statuses."""
         bar = self.pipe_bar
         bar.delete("all")
         width, height = bar.winfo_width(), bar.winfo_height()
@@ -794,17 +897,23 @@ class PurchasesPage(tk.Frame):
 
         body = tk.Frame(self, bg=BG)
         body.pack(fill="both", expand=True, padx=36, pady=(26, 22))
-        header, _ = page_header(
+        header, right = page_header(
             body, "Purchases",
             "Register a purchase, then browse every warranty on record.")
         header.pack(fill="x")
 
-        forms = tk.Frame(body, bg=BG)
-        forms.pack(fill="x", pady=(20, 0))
+
+        self.form_open = False
+        self.toggle = Button(right, "+  Register purchase", self._toggle_form)
+        self.toggle.pack()
+        self.form_area = tk.Frame(body, bg=BG)
+
+        forms = tk.Frame(self.form_area, bg=BG)
+        forms.pack(fill="x")
         for i in range(3):
             forms.columnconfigure(i, weight=1, uniform="form")
 
-       
+
         c1 = self._form_card(forms, 0, "Customer")
         self.f_name = Field(c1, "Name")
         self.f_name.pack(fill="x", pady=(0, 10))
@@ -816,7 +925,7 @@ class PurchasesPage(tk.Frame):
         self.hint.pack(anchor="w", pady=(8, 0))
         self.f_phone.entry.bind("<KeyRelease>", self._check_phone)
 
-        
+
         c2 = self._form_card(forms, 1, "Product")
         self.f_product = Field(c2, "Product name")
         self.f_product.pack(fill="x", pady=(0, 10))
@@ -831,7 +940,7 @@ class PurchasesPage(tk.Frame):
         self.f_receipt = Field(c2, "Receipt number")
         self.f_receipt.pack(fill="x")
 
-       
+
         c3 = self._form_card(forms, 2, "Warranty")
         self.f_date = Field(c3, "Purchase date (YYYY-MM-DD)")
         self.f_date.pack(fill="x", pady=(0, 10))
@@ -844,8 +953,8 @@ class PurchasesPage(tk.Frame):
         self.f_date.var.trace_add("write", lambda *args: self._update_expiry())
         self.f_days.var.trace_add("write", lambda *args: self._update_expiry())
 
-        
-        actions = tk.Frame(body, bg=BG)
+
+        actions = tk.Frame(self.form_area, bg=BG)
         actions.pack(fill="x", pady=(14, 0))
         self.error = label(actions, "", 10, "normal", ERROR_FG, BG)
         self.error.pack(side="left")
@@ -853,8 +962,9 @@ class PurchasesPage(tk.Frame):
         Button(actions, "Clear", self._clear, "ghost").pack(
             side="right", padx=(0, 10))
 
-       
-        section_title(body, "All purchases").pack(anchor="w", pady=(20, 8))
+
+        self.table_title = section_title(body, "All purchases")
+        self.table_title.pack(anchor="w", pady=(20, 8))
         wrap, self.tree = make_tree(body, [
             ("receipt", "Receipt", 110, "w"),
             ("customer", "Customer", 170, "w"),
@@ -867,6 +977,21 @@ class PurchasesPage(tk.Frame):
         self.tree.bind("<Double-1>", self._open_row)
 
         self._reset_date()
+
+    def _toggle_form(self):
+        if self.form_open:
+            self.form_area.pack_forget()
+            self.toggle.configure(text="+  Register purchase")
+        else:
+            self.form_area.pack(fill="x", pady=(18, 0),
+                                before=self.table_title)
+            self.toggle.configure(text="−  Hide form")
+        self.form_open = not self.form_open
+
+    def open_form(self):
+        if not self.form_open:
+            self._toggle_form()
+        self.f_name.focus_field()
 
     def _form_card(self, parent, column, title):
         box = card(parent)
@@ -1004,7 +1129,7 @@ class ClaimsPage(tk.Frame):
         self.detail.pack(side="right", fill="y", padx=(16, 0))
         self.detail.pack_propagate(False)
 
-   
+
     def set_filter(self, name):
         self.filter = name
         for key, chip in self.chips.items():
@@ -1021,7 +1146,7 @@ class ClaimsPage(tk.Frame):
         self.selected = claim_id
         self.app.show("Claims")
 
-    
+
     def refresh(self):
         keep = self.selected
         status = None if self.filter == "All" else self.filter
@@ -1047,7 +1172,7 @@ class ClaimsPage(tk.Frame):
         selection = self.tree.selection()
         self._show_detail(int(selection[0]) if selection else None)
 
-   
+
     def _kv(self, parent, key, value, wrap=None):
         section_title(parent, key, SURFACE).pack(anchor="w", pady=(12, 0))
         options = {"wraplength": wrap, "justify": "left"} if wrap else {}
@@ -1191,7 +1316,6 @@ class ReportsPage(tk.Frame):
             canvas.bind("<Configure>",
                         lambda e, c=canvas, f=fraction, col=color:
                         self._draw_bar(c, f, col))
-
 
 
 class Dialog(tk.Toplevel):
@@ -1479,13 +1603,12 @@ def confirm(app, heading, message, confirm_text="Confirm", danger=False):
 
 
 class WelcomeScreen(tk.Frame):
-    """Opening screen: the photo with the logo in the middle."""
 
     def __init__(self, app, on_enter):
         super().__init__(app, bg=BG)
-        if app.photo is not None:
-            Backdrop(self, app.photo)
-        box = card(self)
+        backdrop = (Backdrop(self, app.photo)
+                    if app.photo is not None else None)
+        box = card(self, backdrop=backdrop)
         box.place(relx=0.5, rely=0.5, anchor="center")
         inner = tk.Frame(box, bg=SURFACE, padx=60, pady=40)
         inner.pack()
@@ -1498,7 +1621,6 @@ class WelcomeScreen(tk.Frame):
         Button(inner, "Enter", on_enter, padx=44, pady=10).pack()
         label(inner, "or press Enter", 9, "normal", FAINT, SURFACE).pack(
             pady=(10, 0))
-
 
 
 class App(tk.Tk):
@@ -1524,7 +1646,7 @@ class App(tk.Tk):
         self.container = tk.Frame(self, bg=BG)
         self.container.pack(fill="both", expand=True)
 
-        
+
         self.photo = load_photo()
         self.backdrop = (Backdrop(self.container, self.photo)
                          if self.photo is not None else None)
