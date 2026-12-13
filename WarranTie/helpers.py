@@ -47,3 +47,8 @@ def pretty_date(iso_text):
         return date.fromisoformat(iso_text).strftime("%d %b %Y")
     except (TypeError, ValueError):
         return iso_text or "-"
+    """Turn 2026-12-07 into 07 Dec 2026 for display."""
+    try:
+        return date.fromisoformat(iso_text).strftime("%d %b %Y")
+    except (TypeError, ValueError):
+        return iso_text or "-"
