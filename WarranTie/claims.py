@@ -129,3 +129,4 @@ def record_resolution(claim_id, resolution, notes):
             """, ("Completed", resolution, notes, claim_id))
     except sqlite3.Error as error:
         raise WarrantyError(f"Database error: {error}")
+
