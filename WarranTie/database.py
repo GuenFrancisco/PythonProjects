@@ -1,13 +1,16 @@
 import sqlite3
+from pathlib import Path
 from contextlib import contextmanager
 
-DB_NAME = "warrantie.db"
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_NAME = BASE_DIR / "warrantie.db"
 
 
 @contextmanager
 def connect_db():
     """Open a database connection and safely commit or roll back changes."""
-    conn = sqlite3.connect(DB_NAME)
+    conn = sqlite3.connect(str(DB_NAME))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
 
